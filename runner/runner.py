@@ -1,5 +1,6 @@
 """One immutable snapshot, one disposable directory per test, no client secrets."""
 import difflib
+import hashlib
 import sys
 sys.path.insert(0,"/opt")
 import fleet
@@ -32,6 +33,24 @@ def trial(files):
         output = logs.read(131072).decode(errors='replace')[-6000:].replace(work,'<work>')
         return proc.returncode==0 and '\nOK' in output, output
 
+def check_patch(source, files, diff):
+    # Check the exact bytes attached to the review against a pristine snapshot.
+    with tempfile.TemporaryDirectory() as work:
+        for name,value in source.items():
+            dest=Path(work)/name
+            dest.parent.mkdir(parents=True,exist_ok=True)
+            dest.write_bytes(value.encode())
+        for flags in (['--check'],[]):
+            result=subprocess.run(['/usr/bin/git','apply',*flags,'-'],input=diff.encode(),
+                cwd=work,env={'PATH':'/usr/bin','GIT_CONFIG_NOSYSTEM':'1'},
+                capture_output=True,timeout=5)
+            if result.returncode:
+                raise ValueError('patch does not apply')
+        if any((Path(work)/name).read_bytes()!=value.encode() for name,value in files.items()):
+            raise ValueError('applied patch differs from tested files')
+    return 'git apply --check: exit 0; git apply: exit 0; byte comparison OK; patch SHA256 '+hashlib.sha256(diff.encode()).hexdigest()
+
+
 def run(req):
     scoped='sources' in req
     source=req['sources'] if scoped else SOURCE
@@ -55,7 +74,7 @@ def run(req):
         raise ValueError('Check final newline and NUL')
     def patch(context):
         return ''.join(''.join(difflib.unified_diff(source[p].splitlines(True), files[p].splitlines(True),
-            'a/'+p,'b/'+p,n=context)) for p in sorted(set(paths)))
+            'a/'+p,'b/'+p,n=context if 'test' in Path(p).name else 3)) for p in sorted(set(paths)))
     # Include nearby fixtures in review evidence without adding unrelated files.
     diff=patch(28) if req.get('profile') else patch(3)
     if len(diff.encode())>16000:
@@ -68,7 +87,9 @@ def run(req):
             if (not isinstance(context,dict) or len(context)>32 or set(context)&set(source)
                 or not all(fleet.safe(p) and isinstance(t,str) for p,t in context.items())):
                 raise ValueError('bad test context')
+            report=check_patch(source,files,diff)
             checks=profiles.verify(req['profile'],{**source,**context},{**files,**context})
+            checks['output']+='\n'+report+'\n'
             return dict(**checks,patch=diff,base=req['base'])
         ok,output=fleet.validate(files)
         return dict(ok=ok,output=output,patch=diff,base=req['base'])
@@ -104,6 +125,8 @@ class Handler(BaseHTTPRequestHandler):
 
 if __name__=='__main__':
     if sys.argv[1:]==['--self-test']:
+        assert 'byte comparison OK' in check_patch({'x.py':'a\n'},{'x.py':'b\n'},
+            '--- a/x.py\n+++ b/x.py\n@@ -1 +1 @@\n-a\n+b\n')
         profiles.smoke()
         fleet.check()
         assert run(dict(base=BASE,sources={'a.md':'one\n'},paths=['a.md'],edits=[dict(file='a.md',before='one',after='two')]))['ok']
