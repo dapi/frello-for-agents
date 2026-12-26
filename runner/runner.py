@@ -53,8 +53,13 @@ def run(req):
         files[p]=files[p].replace(old,new,1)
     if any(not files[p].endswith('\n') or '\x00' in files[p] for p in paths):
         raise ValueError('Check final newline and NUL')
-    diff=''.join(''.join(difflib.unified_diff(source[p].splitlines(True), files[p].splitlines(True),
-        'a/'+p,'b/'+p)) for p in sorted(set(paths)))
+    def patch(context):
+        return ''.join(''.join(difflib.unified_diff(source[p].splitlines(True), files[p].splitlines(True),
+            'a/'+p,'b/'+p,n=context)) for p in sorted(set(paths)))
+    # Include nearby fixtures in review evidence without adding unrelated files.
+    diff=patch(28) if req.get('profile') else patch(3)
+    if len(diff.encode())>16000:
+        diff=patch(3)
     if not diff or len(diff.encode())>16000:
         raise ValueError('Expected a non-empty patch up to 16 KB')
     if scoped:
