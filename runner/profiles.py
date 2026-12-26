@@ -2,6 +2,7 @@
 from pathlib import Path
 import os
 import signal
+import shlex
 import re
 import subprocess
 import sys
@@ -54,6 +55,7 @@ def trial(profile,files):
             dest=Path(work)/name
             dest.parent.mkdir(parents=True,exist_ok=True)
             dest.write_text(source)
+        commands=[]
         def execute(args,timeout):
             env=dict(HOME=work,TMPDIR=work,LC_ALL='C.UTF-8',MT_CPU='1',RAILS_ENV='test',
                      PATH='/usr/bin',CGO_ENABLED='0',GOMAXPROCS='2',GO111MODULE='off',
@@ -62,7 +64,9 @@ def trial(profile,files):
                     cwd=work,env=env,stdin=subprocess.DEVNULL,stdout=logs,stderr=logs,
                     start_new_session=True) as proc:
                 try:
-                    return proc.wait(timeout)
+                    result=proc.wait(timeout)
+                    commands.append(shlex.join(args)+" (exit "+str(result)+")")
+                    return result
                 except subprocess.TimeoutExpired:
                     os.killpg(proc.pid,signal.SIGKILL)
                     raise
@@ -80,7 +84,7 @@ def trial(profile,files):
         logs.seek(0)
         log=logs.read(524288).decode(errors='replace')[-4700:].replace(work,'<work>').replace('\0','')
         pattern={'go':r'(?m)^--- PASS: ', 'rust':r'test result: ok\. [1-9]\d* passed;', 'python':r'Ran [1-9]\d* tests? in','node':r'# pass [1-9]\d*','ruby':r'[1-9]\d* runs?, [1-9]\d* assertions?'}['ruby' if profile=='rails' else profile]
-        return status==0 and bool(re.search(pattern,log)),log
+        return status==0 and bool(re.search(pattern,log)),('\n'.join(commands)+'\n' if profile in ('rust','go') else '')+log
 
 def verify(profile,source,files):
     _,tests=command(profile,source)
@@ -116,6 +120,8 @@ end
         ok,log=trial(profile,{name:code})
         if not ok:
             raise RuntimeError(profile+': '+log)
+        if profile in ('rust','go'):
+            assert ' (exit 0)' in log and './.suite ' in log and ('--test' if profile=='rust' else 'test -vet=off -c') in log
         failed,_=trial(profile,{name:code.replace('4','5')})
         if failed:
             raise RuntimeError(profile+' accepted failing test')
