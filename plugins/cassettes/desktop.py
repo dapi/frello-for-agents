@@ -60,7 +60,8 @@ class Desktop:
                 canonical = unquote(t['link']).replace('https://app.t3.codes/threads/','t3-thread://v2/')
                 if ref not in (tid,t['link'],canonical):
                     continue
-                ready = t['status']=='completed' and not t.get('activeRunId') and t.get('pendingRequestCount')==0
+                ready = (t['status']=='completed' and not t.get('activeRunId') and t.get('pendingRequestCount')==0
+                         and not t.get('waitingForInput') and not t.get('blockedOnThreadWait'))
                 matched.append(dict(id=tid,link=t['link'],title=t['title'],ready=ready,
                                     settled=bool(t.get('settled'))))
             except (sp.SubprocessError,KeyError,ValueError):
