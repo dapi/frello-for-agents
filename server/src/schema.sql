@@ -50,3 +50,13 @@ CREATE INDEX IF NOT EXISTS pending_reviews ON cassettes(updated_at)
 CREATE INDEX IF NOT EXISTS pending_rework ON cassettes(updated_at)
  WHERE card @> '{"state":"open","rework_pending":true}';
 ALTER TABLE cassettes ADD COLUMN IF NOT EXISTS code_source jsonb;
+
+-- One irreversible send permit per review event, even across notebook restarts.
+-- Notes may change card.revision without creating another review.
+CREATE TABLE IF NOT EXISTS delivery_reservations(
+ review_id bigint PRIMARY KEY REFERENCES events(id),
+ reservation text UNIQUE NOT NULL,
+ host text NOT NULL,
+ thread_ref text NOT NULL,
+ reserved_at timestamptz NOT NULL DEFAULT clock_timestamp()
+);

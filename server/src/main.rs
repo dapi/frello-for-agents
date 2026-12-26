@@ -1,5 +1,6 @@
 mod coder;
 mod deck;
+mod delivery;
 mod fleet;
 mod paths;
 mod review;
@@ -135,6 +136,14 @@ fn tools(ro: bool, may_decide: bool) -> Vec<V> {
         "",
     );
     add("get", "Full card with evidence and history.", "id", "id");
+    if !ro && may_decide {
+        add(
+            "reserve_delivery",
+            "Reserve one local T3 send for the current review. Panel only.",
+            "id revision project delivery host thread_ref",
+            "id revision project delivery host thread_ref",
+        );
+    }
     if !ro {
         add(
             "create",
@@ -337,6 +346,9 @@ fn valid(schema: &V, a: &V) -> bool {
 
 const DB: &str = "Database unavailable";
 async fn execute(pool: &Pool, u: &Identity, name: &str, a: &V) -> Result<V, &'static str> {
+    if name == "cassette_reserve_delivery" {
+        return delivery::reserve(pool, u, a).await;
+    }
     let mut client = pool.get().await.map_err(|_| DB)?;
     let scope = &u.projects;
     let project = a["project"].as_str();
