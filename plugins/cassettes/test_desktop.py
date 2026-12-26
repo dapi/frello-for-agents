@@ -91,6 +91,15 @@ class CompletedChild(unittest.TestCase):
         row, = self.linked()
         self.assertTrue(row['ready'] and row['settled'])
 
+    def test_wait_flags_block_completed_child(self):
+        for flag in ('waitingForInput', 'blockedOnThreadWait'):
+            with self.subTest(flag=flag):
+                self.child.update(waitingForInput=False, blockedOnThreadWait=False)
+                self.child[flag] = True
+                row, = self.linked()
+                self.assertIs(row['ready'], False)
+                self.assertIs(row['settled'], True)
+
     def test_other_project(self):
         self.child['projectId']='other'
         self.assertEqual(self.linked(),[])
