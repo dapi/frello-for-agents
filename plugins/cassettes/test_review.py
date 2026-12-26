@@ -33,6 +33,24 @@ class Reviews(unittest.TestCase):
         restarted.retry(next_failure)
         desk.cli.assert_called_once_with('thread','send','thread','-',message=ANY)
 
+    def test_rechecks_target_after_refresh(self):
+        desk = self.w.desktop
+        ready = [dict(id='thread', ready=True)]
+        other = [dict(id='other', ready=True)]
+        fresh = dict(self.c, refreshed=True)
+        self.w.call.return_value = fresh
+        for changed in ([dict(id='thread', ready=False)], [], ready + other, other):
+            with self.subTest(changed=changed):
+                desk.linked.side_effect = [ready, changed]
+                self.w.retry(self.c)
+                self.assertIs(desk.linked.call_args[0][0], fresh)
+                desk.cli.assert_not_called()
+                self.assertEqual(list(self.w.sent.iterdir()), [])
+
+        desk.linked.side_effect = [ready, ready]
+        self.w.retry(self.c)
+        desk.cli.assert_called_once_with('thread','send','thread','-',message=ANY)
+
     def test_only_one_dispatch(self):
         self.w.retry(self.c)
         self.w.retry(self.c)

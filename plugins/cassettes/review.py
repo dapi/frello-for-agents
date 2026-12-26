@@ -45,8 +45,12 @@ class Worker:
         targets = self.desktop.linked(c)
         if len(targets)!=1 or not targets[0]['ready']:
             return
+        target_id = targets[0]['id']
         fresh = self.call('get',{'id':c['id']})
         if fresh['revision']!=c['revision'] or not fresh.get('available'):
+            return
+        targets = self.desktop.linked(fresh)
+        if len(targets)!=1 or not targets[0]['ready'] or targets[0]['id']!=target_id:
             return
         message = (f"Frello вернул кассету {c['id']} на доработку. Прочитай cassette_get, "
                    "проверь проект, исходное поручение и last_rejection. Если доступна, "
