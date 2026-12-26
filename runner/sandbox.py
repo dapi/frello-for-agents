@@ -34,6 +34,10 @@ def restrict(executable):
     grant('/etc/ssl/openssl.cnf',4)
     grant('/dev/null',4|2)
     grant('/dev/urandom',4)
+    compiling=executable in ('/usr/bin/go','/usr/bin/rustc')
+    if compiling:
+        for tool in ['/usr/bin/cc','/usr/bin/ld','/usr/bin/as','/usr/lib/gcc','/usr/lib/go/pkg/tool']:
+            grant(tool,1|4|(8 if os.path.isdir(tool) else 0))
     grant(executable,1|4)
     grant('/lib64/ld-linux-x86-64.so.2',1|4)
     grant('.',read|2|16|32|128|256|8192|16384)
@@ -48,20 +52,24 @@ def restrict(executable):
         pidfd_getfd pidfd_send_signal kill tkill tgkill rt_sigqueueinfo rt_tgsigqueueinfo
         io_uring_setup io_uring_enter io_uring_register memfd_create mount
         link linkat symlink symlinkat bpf keyctl perf_event_open""".split():
+        if compiling and name in ('fork','vfork'):
+            continue
         f.add_rule(seccomp.ERRNO(errno.EPERM),name)
     f.add_rule(seccomp.ERRNO(errno.ENOSYS),'clone3')
-    f.add_rule(seccomp.ERRNO(errno.EPERM),'clone',seccomp.Arg(0,seccomp.MASKED_EQ,0x10000,0))
+    if not compiling:
+        f.add_rule(seccomp.ERRNO(errno.EPERM),'clone',seccomp.Arg(0,seccomp.MASKED_EQ,0x10000,0))
     f.load()
 
 if __name__=='__main__':
     cmd=sys.argv[1:]
-    if cmd[0] not in ('/usr/bin/python3','/usr/bin/ruby','/usr/local/bin/node'):
+    compiling=cmd[0] in ('/usr/bin/go','/usr/bin/rustc')
+    if not compiling and cmd[0] not in ('./.suite','/usr/bin/python3','/usr/bin/ruby','/usr/local/bin/node'):
         sys.exit(125)
-    for kind,limit in [(resource.RLIMIT_CPU,6),(resource.RLIMIT_FSIZE,524288),
+    for kind,limit in [(resource.RLIMIT_CPU,30 if compiling else 6),(resource.RLIMIT_FSIZE,33554432 if compiling else 524288),
                        (resource.RLIMIT_NOFILE,64),(resource.RLIMIT_CORE,0),
                        (resource.RLIMIT_NPROC,128)]:
         resource.setrlimit(kind,(limit,limit))
-    if cmd[0]!='/usr/local/bin/node':
-        resource.setrlimit(resource.RLIMIT_AS,(160<<20,160<<20))
+    if not compiling and cmd[0] not in ('/usr/local/bin/node','./.suite'):
+        resource.setrlimit(resource.RLIMIT_AS,(256<<20,256<<20))
     restrict(cmd[0])
     os.execv(cmd[0],cmd)

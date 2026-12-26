@@ -148,7 +148,7 @@ async fn develop(
         let run: V = client
             .post(format!("{runner}/test"))
             .json(&request)
-            .timeout(Duration::from_secs(25))
+            .timeout(Duration::from_secs(100))
             .send()
             .await
             .map_err(|_| "runner")?
@@ -178,7 +178,20 @@ async fn develop(
             if evidence.len() <= 32768 && !evidence.contains('\0') {
                 let mut submission = json!({"completed":card.get("checklist").cloned().unwrap_or(json!([])),"evidence":evidence});
                 if let Some(name) = profile {
-                    submission["tested_patch"] = json!({"base":base,"profile":name,"size":patch.len(),
+                    let inputs: std::collections::BTreeMap<_, _> = sources
+                        .iter()
+                        .chain(snapshot["context"].as_object().into_iter().flatten())
+                        .map(|(k, v)| {
+                            (
+                                k,
+                                format!(
+                                    "{:x}",
+                                    Sha256::digest(v.as_str().unwrap_or_default().as_bytes())
+                                ),
+                            )
+                        })
+                        .collect();
+                    submission["tested_patch"] = json!({"inputs":inputs,"base":base,"profile":name,"size":patch.len(),
                     "sha256":format!("{:x}",Sha256::digest(patch.as_bytes())),"tests":run["tests"]});
                 }
                 return Ok(submission);

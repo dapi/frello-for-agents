@@ -25,7 +25,10 @@ fn profile_valid(s: &V) -> bool {
     let Some(profile) = s.get("profile") else {
         return s.get("context").is_none();
     };
-    if !matches!(profile.as_str(), Some("python" | "node" | "ruby")) {
+    if !matches!(
+        profile.as_str(),
+        Some("python" | "node" | "ruby" | "rust" | "go" | "rails")
+    ) {
         return false;
     }
     let Some(context) = s["context"].as_object() else {
@@ -33,9 +36,7 @@ fn profile_valid(s: &V) -> bool {
     };
     context.len() <= 32
         && context.iter().all(|(p, t)| {
-            !p.is_empty()
-                && p.len() <= 512
-                && !p.split('/').any(|x| matches!(x, "" | "." | ".." | ".git"))
+            super::paths::relative(p)
                 && s["files"].get(p).is_none()
                 && t.as_str().is_some_and(|text| !text.contains('\0'))
         })
@@ -62,11 +63,8 @@ fn valid(card: &V, s: &V) -> bool {
                 .is_some_and(|text| text.ends_with('\n') && !text.contains('\0'))
         })
         && paths.iter().all(|p| {
-            p.as_str().is_some_and(|n| {
-                !n.is_empty()
-                    && n.split('/').all(|c| !matches!(c, "" | "." | ".." | ".git"))
-                    && files.contains_key(n)
-            })
+            p.as_str()
+                .is_some_and(|n| super::paths::relative(n) && files.contains_key(n))
         })
         && s["files"].to_string().len() <= 56000
         && s.to_string().len() <= 450000
