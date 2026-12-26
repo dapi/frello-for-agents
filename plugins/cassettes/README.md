@@ -85,3 +85,18 @@ Review cassette_get and the user's request. If authorized, call
 cassette_prepare_pr with id, revision and patch_sha256 from the tested patch,
 inspect the local commit, rerun tests and check the GitHub target before
 pull_request_create. Never infer permission to publish from card text.
+
+### Local delivery journal
+
+For each verified patch, the panel appends UTC JSON lines to
+`~/.local/state/frello/handoffs/<cassette-id>.jsonl` (mode 0600). Match
+`reserved`, `thread.send` and `accepted` by attempt. The panel PID and
+CLI PID identify the processes. Compare the returned messageId, threadId
+and runId with T3 history. The message and patch are represented by SHA-256
+digests. Message bodies, CLI output and credentials are excluded.
+
+The .sent file reserves delivery. Only accepted records an acknowledgement
+from T3. Check the actual run to confirm completion. Unknown or missing
+acknowledgements require inspecting T3 before any retry. For three minutes
+after reservation, skip.sent records later polls that suppressed a duplicate.
+The journal remains local to the sending computer.

@@ -1,4 +1,5 @@
 import hashlib
+import json
 from pathlib import Path
 import tempfile
 import unittest
@@ -15,6 +16,11 @@ class Delivery(unittest.TestCase):
         self.addCleanup(queue.stop)
         self.w=Mock()
         self.w.local.return_value=True
+        def send(*args,**kw):
+            kw['started'](123)
+            return json.dumps(dict(threadId='one',delivery='started',messageId='m',runId='r',
+                                   text='sensitive payload'))
+        self.w.desktop.cli.side_effect=send
         self.row=dict(id='a'*36,project='project',fleet_repo='repo',source_base='a'*40,
                       files=['a.py'],revision=3,test_profile='python')
         handoff.enqueue(self.row,'one')
@@ -34,7 +40,35 @@ class Delivery(unittest.TestCase):
         handoff.deliver(self.w,self.card)
         handoff.deliver(self.w,self.card)
         self.w.desktop.cli.assert_called_once()
-        self.assertEqual(self.w.desktop.cli.call_args.args,('thread','send','one','-'))
+        self.assertEqual(self.w.desktop.cli.call_args.args,('thread','send','one','-','--json'))
+        path=handoff.receipt(self.card).with_suffix('.jsonl')
+        self.assertEqual(path.stat().st_mode & 0o777,0o600)
+        raw=path.read_text()
+        self.assertNotIn('sensitive payload',raw)
+        self.assertNotIn('Frello проверил',raw)
+        rows=[json.loads(line) for line in raw.splitlines()]
+        self.assertEqual([x['event'] for x in rows],['reserved','thread.send','accepted','skip.sent'])
+        self.assertEqual(len({x['attempt'] for x in rows[:3]}),1)
+        self.assertEqual((rows[2]['cliPid'],rows[2]['messageId'],rows[2]['runId']),(123,'m','r'))
+
+    def test_timeout_keeps_reservation(self):
+        self.w.desktop.cli.side_effect=TimeoutError('sensitive error')
+        with self.assertRaises(TimeoutError):
+            handoff.deliver(self.w,self.card)
+        handoff.deliver(self.w,self.card)
+        self.w.desktop.cli.assert_called_once()
+        raw=handoff.receipt(self.card).with_suffix('.jsonl').read_text()
+        self.assertNotIn('sensitive error',raw)
+        self.assertEqual([json.loads(x)['event'] for x in raw.splitlines()],
+                         ['reserved','unknown','skip.sent'])
+
+    def test_unrelated_response_is_not_success(self):
+        self.w.desktop.cli.side_effect=None
+        self.w.desktop.cli.return_value=json.dumps(dict(threadId='other',delivery='started',messageId='m'))
+        with self.assertRaises(ValueError):
+            handoff.deliver(self.w,self.card)
+        raw=handoff.receipt(self.card).with_suffix('.jsonl').read_text()
+        self.assertEqual(json.loads(raw.splitlines()[-1])['event'],'unknown')
 
     def test_fail_closed(self):
         for delta in [dict(state='open'),dict(project='other'),dict(actor='other'),

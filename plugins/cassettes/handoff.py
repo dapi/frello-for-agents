@@ -1,10 +1,13 @@
 """Local receipts for a verified patch. A receipt never authorizes publication."""
+from datetime import datetime, timezone
 import hashlib
 import json
 import os
 from pathlib import Path
 import re
 import tempfile
+import time
+import uuid
 
 
 QUEUE = Path.home()/'.local/state/frello/handoffs'
@@ -43,11 +46,51 @@ def consume(card):
         path.unlink(missing_ok=True)
 
 
+def audit(path, event, **fields):
+    # One private journal per receipt. No argv, prompt, evidence or raw CLI output.
+    record=dict(at=datetime.now(timezone.utc).isoformat(timespec='milliseconds'),
+                event=event, panelPid=os.getpid(), cassette=path.name, **fields)
+    data=(json.dumps(record,separators=(',',':'))+'\n').encode()
+    fd=os.open(path.with_suffix('.jsonl'),os.O_APPEND|os.O_CREAT|os.O_WRONLY|os.O_NOFOLLOW,0o600)
+    try:
+        if os.write(fd,data)!=len(data):
+            raise OSError('incomplete delivery record')
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def dispatch(worker,path,row,card,digest,msg):
+    fields=dict(attempt=uuid.uuid4().hex,threadId=row['thread'],revision=card['revision'],
+                patchSha256=digest,messageSha256=hashlib.sha256(msg.encode()).hexdigest())
+    def started(pid):
+        fields['cliPid']=pid
+        audit(path,'thread.send',**fields)
+    audit(path,'reserved',**fields)
+    try:
+        data=json.loads(worker.desktop.cli('thread','send',row['thread'],'-','--json',
+                                           message=msg,started=started))
+        if (not isinstance(data,dict) or data.get('threadId')!=row['thread']
+                or data.get('delivery') not in ('started','queued','steered','restarted')):
+            raise ValueError('unexpected delivery result')
+        ids={k:data[k] for k in ('messageId','runId','taskId')
+             if isinstance(data.get(k),str) and data[k]}
+        if 'messageId' not in ids or 'runId' not in ids:
+            raise ValueError('missing delivery identifiers')
+    except Exception as exc:
+        audit(path,'unknown',error=type(exc).__name__,**fields)
+        raise
+    audit(path,'accepted',delivery=data['delivery'],**fields,**ids)
+
+
 def deliver(worker,card):
     if card.get('state')!='verified' or not worker.local(card['project']):
         return
     path=receipt(card)
     if not path.exists():
+        sent=path.with_suffix('.sent')
+        if sent.exists() and time.time()-sent.stat().st_ctime < 180:
+            audit(path,'skip.sent',revision=card['revision'])
         return
     row=json.loads(path.read_text())
     if not matches(row,card):
@@ -81,4 +124,4 @@ def deliver(worker,card):
     if not path.exists() or json.loads(path.read_text())!=row:
         return
     path.rename(path.with_suffix('.sent'))
-    worker.desktop.cli('thread','send',row['thread'],'-',message=msg)
+    dispatch(worker,path,row,card,digest,msg)

@@ -12,11 +12,23 @@ class Desktop:
         self.projects = config.get('projects', {})
         self.count = None
 
-    def cli(self, group, cmd, *args, message=None):
-        result = sp.run([str(Path(self.config['cli']).expanduser()), group, cmd,
-                         '--base-dir', str(Path(self.config['baseDir']).expanduser()), *args],
-                        text=True, input=message, capture_output=True, timeout=12, check=True)
-        return result.stdout
+    def cli(self, group, cmd, *args, message=None, started=None):
+        argv = [str(Path(self.config['cli']).expanduser()), group, cmd,
+                '--base-dir', str(Path(self.config['baseDir']).expanduser()), *args]
+        if started is None:
+            return sp.run(argv, text=True, input=message, capture_output=True,
+                          timeout=12, check=True).stdout
+        with sp.Popen(argv, text=True, stdin=sp.PIPE, stdout=sp.PIPE, stderr=sp.PIPE) as proc:
+            try:
+                started(proc.pid)
+                out, _ = proc.communicate(message, timeout=12)
+            except BaseException:
+                proc.kill()
+                proc.communicate()
+                raise
+            if proc.returncode:
+                raise sp.CalledProcessError(proc.returncode, argv)
+            return out
 
     def threads(self, project):
         if project not in self.projects:
