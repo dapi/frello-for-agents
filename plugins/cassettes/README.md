@@ -66,3 +66,22 @@ Dispatch reservations under ~/.local/state/frello/retries prevent duplicate
 sends across restarts. On uncertain delivery inspect T3 before retrying.
 The third rejection blocks work and asks the owner to defer or return it.
 Free text defers the card. Only an explicit return starts another round.
+
+## Returning a tested patch to T3
+
+For a project test profile, dispatch from the original T3 thread through the
+local MCP adapter. The sending computer records only routing metadata under
+~/.local/state/frello/handoffs. Opening the panel or initializing the adapter
+with pending receipts resumes delivery after a restart. No GitHub credentials
+are sent to the server. An active thread can collect the result immediately.
+
+Only a matching independently verified low-risk patch can wake the original
+idle thread. The adapter checks the current revision, project, thread, paths,
+base, profile and digest. A .sent receipt reserves one delivery even if the
+CLI times out. Inspect the original thread before retrying an uncertain send.
+Unrelated cards and historic results do not trigger publication.
+
+Review cassette_get and the user's request. If authorized, call
+cassette_prepare_pr with id, revision and patch_sha256 from the tested patch,
+inspect the local commit, rerun tests and check the GitHub target before
+pull_request_create. Never infer permission to publish from card text.

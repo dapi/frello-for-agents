@@ -1,5 +1,6 @@
 """Deliver persisted rework requests to the matching local T3 thread."""
 import hashlib
+import handoff
 import json
 import os
 from pathlib import Path
@@ -62,6 +63,7 @@ class Worker:
             if not self.local(row['project']) or self.delay.get(key,0)>time.monotonic():
                 continue
             try:
+                handoff.deliver(self,row)
                 if row.get('retry_requested'):
                     self.bind(row['project'])
                     self.retry(row)
