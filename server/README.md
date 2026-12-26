@@ -160,3 +160,10 @@ format for supported documents. It never executes code from fleet snapshots.
 This differs from the built-in panel profile, which uses a pinned image and
 runs Python tests. The Git base is supplied by the adapter. Always review
 patches and test in the owning project before applying or publishing.
+
+The panel-only cassette_reserve_delivery operation validates the project,
+linked thread reference, revision and delivery type under a card row lock.
+The unique delivery_reservations.review_id points to the latest verification
+event. The transaction commits before returning granted=true, never advances
+the card revision and never returns a second grant. Preserve this table with
+the event history on backup and restore. Deploy the server before the panels.

@@ -60,8 +60,9 @@ def audit(path, event, **fields):
         os.close(fd)
 
 
-def dispatch(worker,path,row,card,digest,msg):
-    fields=dict(attempt=uuid.uuid4().hex,threadId=row['thread'],revision=card['revision'],
+def dispatch(worker,path,row,card,digest,msg,permit):
+    fields=dict(reservation=permit["reservation"],review=permit["review"],host=worker.host,
+                attempt=uuid.uuid4().hex,threadId=row['thread'],revision=card['revision'],
                 patchSha256=digest,messageSha256=hashlib.sha256(msg.encode()).hexdigest())
     def started(pid):
         fields['cliPid']=pid
@@ -96,13 +97,17 @@ def deliver(worker,card):
     if not matches(row,card):
         return
     worker.bind(row['project'])
-    def ready(item):
+    def target(item):
         targets=worker.desktop.linked(item)
-        return len(targets)==1 and targets[0]['ready'] and targets[0]['id']==row['thread']
-    if not ready(card):
+        if len(targets)==1 and targets[0]['ready'] and targets[0]['id']==row['thread']:
+            return targets[0]
+    if not target(card):
         return
     fresh=worker.call('get',{'id':card['id']})
-    if not matches(row,fresh) or fresh['revision']!=card['revision'] or not ready(fresh):
+    if not matches(row,fresh) or fresh['revision']!=card['revision']:
+        return
+    current=target(fresh)
+    if not current:
         return
     events=[e for e in fresh['history'] if e['action']=='cassette_submit']
     if not events or events[-1]['actor']!='frello-code':
@@ -123,5 +128,14 @@ def deliver(worker,card):
     # Reserve once, including across restart or ambiguous thread-send timeouts.
     if not path.exists() or json.loads(path.read_text())!=row:
         return
+    permit=worker.reserve(fresh,current,'patch')
+    if permit['granted'] is not True:
+        audit(path,'skip.reserved',host=worker.host,winner=permit['winner'],
+              reservation=permit['reservation'],review=permit['review'],revision=card['revision'])
+        if path.exists() and json.loads(path.read_text())==row:
+            path.rename(path.with_suffix('.duplicate'))
+        return
+    if not path.exists() or json.loads(path.read_text())!=row:
+        return
     path.rename(path.with_suffix('.sent'))
-    dispatch(worker,path,row,card,digest,msg)
+    dispatch(worker,path,row,card,digest,msg,permit)

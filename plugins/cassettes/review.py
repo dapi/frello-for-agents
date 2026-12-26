@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import sys
 import time
+from urllib.parse import unquote
 
 
 class Worker:
@@ -37,6 +38,20 @@ class Worker:
             if len(ids)==1:
                 self.desktop.projects[project]=dict(id=ids.pop(),root=str(root),title=root.name)
 
+    def reserve(self, card, target, delivery):
+        link=target.get('link','')
+        canonical=unquote(link).replace('https://app.t3.codes/threads/','t3-thread://v2/')
+        ref=next((x for x in card['threads'] if x and x in (target['id'],link,canonical)),None)
+        if not ref:
+            raise ValueError('Missing thread binding')
+        result=self.call('reserve_delivery',dict(id=card['id'],revision=card['revision'],
+            project=card['project'],host=self.host,delivery=delivery,thread_ref=ref))
+        if (type(result.get('granted')) is not bool or not result.get('reservation')
+                or not result.get('review') or not result.get('winner')
+                or (result['granted'] and result['winner']!=self.host)):
+            raise ValueError('Invalid delivery permit')
+        return result
+
     def retry(self,c):
         if not c.get('available') or not c.get('retry_requested') or not self.local(c['project']):
             return
@@ -48,6 +63,13 @@ class Worker:
             return
         fresh = self.call('get',{'id':c['id']})
         if fresh['revision']!=c['revision'] or not fresh.get('available'):
+            return
+        current=self.desktop.linked(fresh)
+        if len(current)!=1 or not current[0]['ready'] or current[0]['id']!=targets[0]['id']:
+            return
+        permit=self.reserve(fresh,current[0],'retry')
+        if not permit['granted']:
+            marker.touch(mode=0o600,exist_ok=True)
             return
         message = (f"Frello вернул кассету {c['id']} на доработку. Прочитай cassette_get, "
                    "проверь проект, исходное поручение и last_rejection. Если доступна, "

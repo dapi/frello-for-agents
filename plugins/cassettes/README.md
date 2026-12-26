@@ -100,3 +100,18 @@ from T3. Check the actual run to confirm completion. Unknown or missing
 acknowledgements require inspecting T3 before any retry. For three minutes
 after reservation, skip.sent records later polls that suppressed a duplicate.
 The journal remains local to the sending computer.
+
+### Cross-desktop send permits
+
+Both automatic patch delivery and rework require a server permit after the
+panel checks the current linked thread and card. Only the trusted panel calls
+cassette_reserve_delivery. PostgreSQL keys the reservation by review event,
+independent of host, receipt, target, request ID or later notes. A new review
+is a new event. A losing patch receipt becomes .duplicate with a skip.reserved
+journal entry. The panel never sends when the server is unavailable.
+
+This is at-most-once delivery. A crash or lost reply after commit may leave
+an unsent reservation. Inspect T3 history and the local journal before manual
+recovery. There is no automatic expiration or transfer to a second computer.
+The recorded host is a panel label, not a credential. Manual messages and
+owner decision actions are separate from automatic delivery.

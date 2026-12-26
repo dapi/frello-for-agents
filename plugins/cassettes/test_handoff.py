@@ -16,6 +16,8 @@ class Delivery(unittest.TestCase):
         self.addCleanup(queue.stop)
         self.w=Mock()
         self.w.local.return_value=True
+        self.w.host='laptop'
+        self.w.reserve.return_value=dict(granted=True,review=4,reservation='permit',winner='laptop')
         def send(*args,**kw):
             kw['started'](123)
             return json.dumps(dict(threadId='one',delivery='started',messageId='m',runId='r',
@@ -50,6 +52,23 @@ class Delivery(unittest.TestCase):
         self.assertEqual([x['event'] for x in rows],['reserved','thread.send','accepted','skip.sent'])
         self.assertEqual(len({x['attempt'] for x in rows[:3]}),1)
         self.assertEqual((rows[2]['cliPid'],rows[2]['messageId'],rows[2]['runId']),(123,'m','r'))
+
+    def test_competing_desktop(self):
+        self.w.reserve.return_value=dict(granted=False,review=4,reservation='permit',winner='imac')
+        handoff.deliver(self.w,self.card)
+        handoff.deliver(self.w,self.card)
+        self.w.reserve.assert_called_once_with(self.card,self.ready[0],'patch')
+        self.w.desktop.cli.assert_not_called()
+        path=handoff.receipt(self.card)
+        self.assertTrue(path.with_suffix('.duplicate').exists())
+        self.assertEqual(json.loads(path.with_suffix('.jsonl').read_text())['event'],'skip.reserved')
+
+    def test_server_unavailable_does_not_send(self):
+        self.w.reserve.side_effect=ConnectionError()
+        with self.assertRaises(ConnectionError):
+            handoff.deliver(self.w,self.card)
+        self.w.desktop.cli.assert_not_called()
+        self.assertTrue(handoff.receipt(self.card).exists())
 
     def test_timeout_keeps_reservation(self):
         self.w.desktop.cli.side_effect=TimeoutError('sensitive error')

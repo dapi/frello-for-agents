@@ -13,9 +13,10 @@ class Reviews(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.w.sent=Path(tmp.name)
         self.c=dict(id='test',project='demo',available=True,retry_requested=True,
-                    revision=4,fail_count=1,state='open')
+                    revision=4,fail_count=1,state='open',threads=['thread'])
         desk.linked.return_value=[dict(id='thread',ready=True)]
-        self.w.call.return_value=self.c
+        self.permit=dict(granted=True,review=3,winner='laptop',reservation='permit')
+        self.w.call.side_effect=lambda op,args: self.c if op=='get' else self.permit
 
     def test_restart_skips_same_failure_but_sends_next(self):
         desk = self.w.desktop
@@ -29,9 +30,18 @@ class Reviews(unittest.TestCase):
         desk.cli.assert_not_called()
 
         next_failure = dict(self.c, fail_count=self.c['fail_count'] + 1)
-        restarted.call.return_value = next_failure
+        restarted.call.side_effect=lambda op,args: next_failure if op=='get' else self.permit
         restarted.retry(next_failure)
         desk.cli.assert_called_once_with('thread','send','thread','-',message=ANY)
+
+    def test_remote_winner_or_unknown_does_not_send(self):
+        for result in [{}, dict(self.permit,winner='imac')]:
+            self.permit=result
+            with self.assertRaises(ValueError):
+                self.w.retry(self.c)
+        self.permit=dict(granted=False,review=3,winner='imac',reservation='existing')
+        self.w.retry(self.c)
+        self.w.desktop.cli.assert_not_called()
 
     def test_only_one_dispatch(self):
         self.w.retry(self.c)
